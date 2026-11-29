@@ -458,6 +458,40 @@
   const packageTotal = document.querySelector('#package-total');
   const packageSendLabel = document.querySelector('#package-send-label');
   let activePackageIngredients = [];
+  let packageScaleAnchors = [];
+
+  function setPackageScaleAnchors(servings) {
+    packageScaleAnchors = activePackageIngredients.map((ingredient) => ({
+      quantity: ingredient.quantity,
+      servings
+    }));
+  }
+
+  function anchorPackageIngredient(index) {
+    packageScaleAnchors[index] = {
+      quantity: activePackageIngredients[index].quantity,
+      servings: packageServings
+    };
+  }
+
+  function updatePackageServings(nextServings) {
+    if (nextServings < 2 || nextServings > 30 || nextServings === packageServings) return;
+    activePackageIngredients.forEach((ingredient, index) => {
+      const anchor = packageScaleAnchors[index] || {
+        quantity: ingredient.quantity,
+        servings: packageServings
+      };
+      const minimum = ingredient.unit === 'pieza' || ingredient.unit === 'lata' ? 1 : ingredient.step;
+      ingredient.quantity = Math.max(
+        minimum,
+        Math.round((anchor.quantity * nextServings / anchor.servings) / ingredient.step) * ingredient.step
+      );
+    });
+    packageServings = nextServings;
+    packageServingsValue.textContent = String(packageServings);
+    renderPackageIngredients();
+    updatePackageEstimate();
+  }
 
   function estimatePackageIngredient(ingredient) {
     if (!ingredient.id) return 0;
@@ -524,6 +558,7 @@
         const ingredient = activePackageIngredients[Number(button.dataset.packageMinus)];
         const minimum = ingredient.unit === 'pieza' || ingredient.unit === 'lata' ? 1 : ingredient.step;
         ingredient.quantity = Math.max(minimum, ingredient.quantity - ingredient.step);
+        anchorPackageIngredient(Number(button.dataset.packageMinus));
         renderPackageIngredients();
         updatePackageEstimate();
       });
@@ -531,15 +566,19 @@
     packageIngredients.querySelectorAll('[data-package-remove]').forEach((button) => {
       button.addEventListener('click', () => {
         if (activePackageIngredients.length <= 1) return;
-        activePackageIngredients.splice(Number(button.dataset.packageRemove), 1);
+        const index = Number(button.dataset.packageRemove);
+        activePackageIngredients.splice(index, 1);
+        packageScaleAnchors.splice(index, 1);
         renderPackageIngredients();
         updatePackageEstimate();
       });
     });
     packageIngredients.querySelectorAll('[data-package-plus]').forEach((button) => {
       button.addEventListener('click', () => {
-        const ingredient = activePackageIngredients[Number(button.dataset.packagePlus)];
+        const index = Number(button.dataset.packagePlus);
+        const ingredient = activePackageIngredients[index];
         ingredient.quantity += ingredient.step;
+        anchorPackageIngredient(index);
         renderPackageIngredients();
         updatePackageEstimate();
       });
@@ -553,6 +592,7 @@
     activePackageListId = null;
     packageServings = 10;
     activePackageIngredients = recipe.ingredients.map((ingredient) => ({ ...ingredient }));
+    setPackageScaleAnchors(packageServings);
     packageModalTitle.textContent = recipe.title;
     packageServingsValue.textContent = '10';
     packageSendLabel.textContent = 'Agregar paquete a mi lista';
@@ -573,6 +613,7 @@
     packageTrigger = trigger;
     packageServings = savedPackage.servings;
     activePackageIngredients = savedPackage.ingredients.map((ingredient) => ({ ...ingredient }));
+    setPackageScaleAnchors(packageServings);
     packageModalTitle.textContent = savedPackage.title;
     packageServingsValue.textContent = String(packageServings);
     packageSendLabel.textContent = 'Guardar cambios en mi lista';
@@ -612,26 +653,10 @@
   document.querySelector('#package-modal-close')?.addEventListener('click', closePackageModal);
   packageModalBackdrop?.addEventListener('click', closePackageModal);
   document.querySelector('#package-minus')?.addEventListener('click', () => {
-    if (packageServings <= 2) return;
-    const previous = packageServings;
-    packageServings -= 1;
-    activePackageIngredients.forEach((ingredient) => {
-      ingredient.quantity = Math.max(ingredient.step, Math.round((ingredient.quantity / previous) * packageServings / ingredient.step) * ingredient.step);
-    });
-    packageServingsValue.textContent = String(packageServings);
-    renderPackageIngredients();
-    updatePackageEstimate();
+    updatePackageServings(packageServings - 1);
   });
   document.querySelector('#package-plus')?.addEventListener('click', () => {
-    if (packageServings >= 30) return;
-    const previous = packageServings;
-    packageServings += 1;
-    activePackageIngredients.forEach((ingredient) => {
-      ingredient.quantity = Math.max(ingredient.step, Math.round((ingredient.quantity / previous) * packageServings / ingredient.step) * ingredient.step);
-    });
-    packageServingsValue.textContent = String(packageServings);
-    renderPackageIngredients();
-    updatePackageEstimate();
+    updatePackageServings(packageServings + 1);
   });
   document.querySelector('#package-send')?.addEventListener('click', () => {
     const recipe = PACKAGE_RECIPES[activePackageKey];
@@ -1969,20 +1994,39 @@
   }
 
   function navigateToSearchResult(term, productId) {
-    applySearchTerm(term, null);
-    const filteredProducts = getFilteredProducts();
-    const productIndex = productId === undefined
-      ? -1
-      : filteredProducts.findIndex((product) => String(product.id) === String(productId));
-    if (productIndex >= visibleCount) {
-      visibleCount = productIndex + 1;
-      renderProducts();
+    const searchTerm = String(term || '').trim();
+    applySearchTerm(searchTerm, null);
+    if (!searchTerm) {
+      hideSearchSuggestions();
+      document.querySelector('#productos').scrollIntoView({ behavior: 'smooth' });
+      return;
     }
 
+    const filteredProducts = getFilteredProducts();
+    const searchResult = productId === undefined
+      ? filteredProducts[0]
+      : filteredProducts.find((product) => String(product.id) === String(productId));
+    if (!searchResult) {
+      hideSearchSuggestions();
+      document.querySelector('#productos').scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+
+    searchInput.value = '';
+    heroSearchInput.value = '';
+    activeCategory = 'Todos';
+    filterList.querySelectorAll('[data-filter]').forEach((button) => {
+      button.setAttribute('aria-pressed', String(button.dataset.filter === activeCategory));
+    });
+    hideSearchSuggestions();
+
+    const allProducts = getFilteredProducts();
+    const productIndex = allProducts.findIndex((product) => String(product.id) === String(searchResult.id));
+    visibleCount = Math.max(pageSize, productIndex + 1);
+    renderProducts();
+
     const resultCards = [...productGrid.querySelectorAll('.product-card')];
-    const firstResult = productId === undefined
-      ? resultCards[0]
-      : resultCards.find((card) => card.dataset.productId === String(productId));
+    const firstResult = resultCards.find((card) => card.dataset.productId === String(searchResult.id));
     if (!firstResult) {
       document.querySelector('#productos').scrollIntoView({ behavior: 'smooth' });
       return;
