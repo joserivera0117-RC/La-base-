@@ -260,6 +260,7 @@
   const pageSize = 8;
   let activeCategory = 'Todos';
   let visibleCount = pageSize;
+  let committedSearchTerm = '';
   let deliveryMode = 'recoger'; // 'recoger' | 'domicilio'
   let lastFocus = null;
   let currentOrderMessage = '';
@@ -909,6 +910,7 @@
   function setCategory(category) {
     activeCategory = category;
     visibleCount = pageSize;
+    committedSearchTerm = '';
     filterList.querySelectorAll('[data-filter]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.filter === category)));
     renderProducts();
   }
@@ -992,7 +994,7 @@
   }
 
   function getFilteredProducts() {
-    const term = normalize(searchInput.value);
+    const term = normalize(searchInput.value || committedSearchTerm);
     const matches = products.filter((product) => {
       const matchesCategory = activeCategory === 'Todos'
         || activeCategory === FAVORITES_FILTER
@@ -1988,6 +1990,7 @@
   function applySearchTerm(term, activeInput) {
     searchInput.value = term;
     heroSearchInput.value = term;
+    committedSearchTerm = '';
     visibleCount = pageSize;
     setCategory('Todos');
     renderSearchSuggestions(term, activeInput);
@@ -2015,13 +2018,14 @@
     searchInput.value = '';
     heroSearchInput.value = '';
     activeCategory = 'Todos';
+    committedSearchTerm = searchTerm;
     filterList.querySelectorAll('[data-filter]').forEach((button) => {
       button.setAttribute('aria-pressed', String(button.dataset.filter === activeCategory));
     });
     hideSearchSuggestions();
 
-    const allProducts = getFilteredProducts();
-    const productIndex = allProducts.findIndex((product) => String(product.id) === String(searchResult.id));
+    const matchingProducts = getFilteredProducts();
+    const productIndex = matchingProducts.findIndex((product) => String(product.id) === String(searchResult.id));
     visibleCount = Math.max(pageSize, productIndex + 1);
     renderProducts();
 
