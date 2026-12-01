@@ -109,6 +109,7 @@
     return {
       ...p,
       status,
+      isActive: p.isActive !== false,
       unit: p.unit || 'unidad',
       saleType,
       offerPrice,
@@ -129,6 +130,7 @@
 
   // Catálogo inicial enriquecido
   let products = (Array.isArray(window.PRODUCTS) ? window.PRODUCTS : []).map(enrichProduct);
+  let packageProducts = products;
 
   const categoryGrid = document.querySelector('#category-grid');
   const filterList = document.querySelector('#filter-list');
@@ -496,9 +498,9 @@
 
   function estimatePackageIngredient(ingredient) {
     if (!ingredient.id) return 0;
-    const product = products.find((item) => item.id === ingredient.id)
-      || products.find((item) => normalize(item.name) === normalize(ingredient.name));
+    const product = getPackageIngredientProduct(ingredient);
     if (!product) return 0;
+    if (!product.isActive || product.isOutOfStock) return 0;
     const price = getEffectivePrice(product);
     if (ingredient.unit === 'g' || ingredient.unit === 'ml') return price * (ingredient.quantity / 1000);
     if (ingredient.unit === 'pieza' && ['peso', 'pieza-peso'].includes(product.saleType)) {
@@ -507,12 +509,32 @@
     return price * ingredient.quantity;
   }
 
+  function getPackageIngredientProduct(ingredient) {
+    return packageProducts.find((item) => item.id === ingredient.id)
+      || packageProducts.find((item) => normalize(item.name) === normalize(ingredient.name));
+  }
+
+  function isPackageIngredientUnavailable(ingredient) {
+    const product = getPackageIngredientProduct(ingredient);
+    return Boolean(product && (!product.isActive || product.isOutOfStock));
+  }
+
+  function getPackageIngredientAvailability(ingredient) {
+    const product = getPackageIngredientProduct(ingredient);
+    if (!product) return '';
+    if (product.isOutOfStock) return 'Agotado';
+    return product.isActive ? '' : 'No activo';
+  }
+
   function getPackageEstimate(ingredients) {
     return ingredients.reduce((estimate, ingredient) => {
+      if (isPackageIngredientUnavailable(ingredient)) {
+        return { ...estimate, hasUnavailable: true };
+      }
       const amount = estimatePackageIngredient(ingredient);
       if (amount <= 0) return { ...estimate, hasUnpriced: true };
-      return { total: estimate.total + Math.round(amount), hasUnpriced: estimate.hasUnpriced };
-    }, { total: 0, hasUnpriced: false });
+      return { ...estimate, total: estimate.total + Math.round(amount) };
+    }, { total: 0, hasUnpriced: false, hasUnavailable: false });
   }
 
   function formatPackageQuantity(ingredient) {
@@ -527,7 +549,7 @@
     const estimate = getPackageEstimate(activePackageIngredients);
     packageTotal.textContent = estimate.total > 0
       ? `$${formatMoney(estimate.total)}${estimate.hasUnpriced ? '*' : ''} MXN`
-      : 'Por confirmar';
+      : estimate.hasUnavailable && !estimate.hasUnpriced ? '$0 MXN' : 'Por confirmar';
     packageTotal.title = estimate.hasUnpriced ? 'Estimación parcial; hay precios por confirmar' : 'Total estimado';
   }
 
@@ -535,21 +557,26 @@
     if (!packageIngredients) return;
     packageIngredients.innerHTML = activePackageIngredients.map((ingredient, index) => {
       const amount = estimatePackageIngredient(ingredient);
-      const costText = amount > 0
-        ? `Aprox. $${formatMoney(Math.round(amount))}`
-        : 'Precio por confirmar';
+      const availability = getPackageIngredientAvailability(ingredient);
+      const unavailable = Boolean(availability);
+      const costText = unavailable
+        ? 'No se suma al total'
+        : amount > 0
+          ? `Aprox. $${formatMoney(Math.round(amount))}`
+          : 'Precio por confirmar';
       return `
-        <div class="package-ingredient">
+        <div class="package-ingredient${unavailable ? ' is-unavailable' : ''}">
           <div class="package-ingredient-name">
             <strong>${escapeHtml(ingredient.name)}</strong>
+            ${unavailable ? `<small class="package-ingredient-status">${escapeHtml(availability)}</small>` : ''}
             ${ingredient.priceNote ? `<small>${escapeHtml(ingredient.priceNote)}</small>` : ''}
           </div>
-          <button type="button" data-package-minus="${index}" aria-label="Disminuir ${escapeHtml(ingredient.name)}">−</button>
-          <div class="package-ingredient-amount" title="Costo estimado: ${escapeHtml(costText)}">
+          <button type="button" data-package-minus="${index}" aria-label="Disminuir ${escapeHtml(ingredient.name)}"${unavailable ? ' disabled' : ''}>−</button>
+          <div class="package-ingredient-amount" title="${escapeHtml(costText)}">
             <span class="package-ingredient-value">${formatPackageQuantity(ingredient)}</span>
-            <small class="package-ingredient-cost">${costText}</small>
+            <small class="package-ingredient-cost${unavailable ? ' is-unavailable' : ''}">${costText}</small>
           </div>
-          <button type="button" data-package-plus="${index}" aria-label="Aumentar ${escapeHtml(ingredient.name)}">+</button>
+          <button type="button" data-package-plus="${index}" aria-label="Aumentar ${escapeHtml(ingredient.name)}"${unavailable ? ' disabled' : ''}>+</button>
           <button type="button" class="package-ingredient-remove" data-package-remove="${index}" aria-label="Quitar ${escapeHtml(ingredient.name)} del paquete"${activePackageIngredients.length === 1 ? ' disabled' : ''}>×</button>
         </div>`;
     }).join('');
@@ -787,9 +814,6 @@
       const activeVal = activeIdx !== -1 ? normalize(r[activeIdx]) : 'si';
       const isActive = activeVal === '' || activeVal === 'si' || activeVal === 'true' || activeVal === 'verdadero' || activeVal === '1' || activeVal === 'yes' || activeVal === 'activo';
 
-      // Si el producto está inactivo (NO / FALSE), no se muestra en el sitio
-      if (!isActive) continue;
-
       const id = (idIdx !== -1 && r[idIdx]) ? r[idIdx] : `PROD-${i}`;
       const category = (catIdx !== -1 && r[catIdx]) ? r[catIdx] : 'Frutas';
       const unit = (unitIdx !== -1 && r[unitIdx]) ? r[unitIdx] : 'kg';
@@ -814,6 +838,7 @@
         price,
         offerPrice,
         status,
+        isActive,
         image: formatImageUrl(image),
         saleType,
         minimum,
@@ -857,9 +882,12 @@
       const sheetProducts = parseGoogleSheetsCSV(csvText);
 
       if (sheetProducts && sheetProducts.length > 0) {
-        const hasChanged = JSON.stringify(sheetProducts) !== JSON.stringify(products);
+        const activeSheetProducts = sheetProducts.filter((product) => product.isActive);
+        const hasChanged = JSON.stringify(activeSheetProducts) !== JSON.stringify(products)
+          || JSON.stringify(sheetProducts) !== JSON.stringify(packageProducts);
         if (hasChanged) {
-          products = sheetProducts;
+          products = activeSheetProducts;
+          packageProducts = sheetProducts;
           const validIds = new Set(products.map((product) => product.id));
           [...selected.keys()].forEach((id) => {
             if (!validIds.has(id)) selected.delete(id);
@@ -871,6 +899,10 @@
           renderOffersShowcase();
           renderProducts();
           renderDrawerItems();
+          if (!packageModalWrapper.hidden) {
+            renderPackageIngredients();
+            updatePackageEstimate();
+          }
           console.log(`Catálogo actualizado: ${products.length} productos sincronizados.`);
         }
       }
@@ -1772,8 +1804,13 @@
         if (packageIndex > 0) lines.push('');
         lines.push(`*${packageEntry.title} — ${packageEntry.servings} personas*`);
         packageEntry.ingredients.forEach((ingredient) => {
+          const availability = getPackageIngredientAvailability(ingredient);
           const amount = estimatePackageIngredient(ingredient);
-          const pricePart = amount > 0 ? ` · aprox. $${formatMoney(Math.round(amount))}` : ' · precio por confirmar';
+          const pricePart = availability
+            ? ` · ${availability.toUpperCase()} (no se suma al total)`
+            : amount > 0
+              ? ` · aprox. $${formatMoney(Math.round(amount))}`
+              : ' · precio por confirmar';
           const notePart = ingredient.priceNote ? ` · ${ingredient.priceNote}` : '';
           lines.push(`• ${ingredient.name} — ${formatPackageQuantity(ingredient)}${pricePart}${notePart}`);
         });

@@ -274,10 +274,12 @@ body::after{content:"";position:fixed;z-index:80;inset:0;pointer-events:none;opa
 .package-servings strong{text-align:center;color:var(--green);font-size:20px}
 .package-ingredients{display:flex;flex-direction:column;gap:7px}
 .package-ingredient{display:grid;grid-template-columns:minmax(100px,1fr) 38px 64px 38px 34px;align-items:center;gap:7px;padding:9px 10px;border:1px solid #dee2d5;border-radius:14px;background:#fffdf8}
+.package-ingredient.is-unavailable{border-color:#e4b7aa;background:#fff5f1}
 .package-ingredient-name{min-width:0}
 .package-ingredient-name strong{display:block;overflow:hidden;color:var(--green);font-size:11.5px;text-overflow:ellipsis;white-space:nowrap}
 .package-ingredient-name small{display:block;color:#858c7c;font-size:8.5px}
 .package-ingredient-name small.is-confirm{color:var(--tomato);font-weight:800}
+.package-ingredient.is-unavailable .package-ingredient-name strong,.package-ingredient-status,.package-ingredient-cost.is-unavailable{color:var(--tomato);font-weight:800}
 .package-ingredient button{width:38px;height:38px;border:1px solid #ccd4bf;border-radius:50%;background:#f7f8f1;color:var(--green);font-size:18px;cursor:pointer}
 .package-ingredient button:disabled{opacity:.4;cursor:not-allowed}
 .package-ingredient .package-ingredient-remove{width:34px;height:34px;border-color:#ecd2c8;background:#fff4ef;color:var(--tomato);font-size:20px}
